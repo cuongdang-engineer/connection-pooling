@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Database Connection Pool</title>
+<link rel="stylesheet" href="shared/kit.css">
+</head>
+<body>
+<div id="stage"></div>
+<script src="node_modules/gsap/dist/gsap.min.js"></script>
+<script src="shared/kit.js"></script>
+<script>
+const { tl, mk, mover, moveTo, show, hide, header, legend, slot, setState, trip, wire, caption, tag, timer, finish } = Kit;
+
+header("Database connection pool", "HikariCP-style pool between app threads and the database");
+legend(["connecting", "idle", "busy"]);
+
+mk("panel", 24, 78, 150, 300);
+mk("panel-label", 38, 90, null, null, "App threads");
+mk("panel", 220, 78, 300, 300);
+mk("panel-label", 234, 90, null, null, "Pool · maximumPoolSize = 3");
+mk("node", 625, 108, 150, 184, "PostgreSQL<small>max_connections = 100</small>");
+mk("panel-label", 240, 300, null, null, "Wait queue");
+mk("", 236, 318, 268, 50).style.cssText += "border:1.5px dashed #334155;border-radius:9px;";
+
+const slots = [0, 1, 2].map((i) => slot(240, 118 + i * 58, 260, 42, `conn #${i + 1}`));
+const wires = slots.map((s) => wire(s.right, s.cy, 625));
+
+const handshakeTag = tag("TCP + TLS + auth ≈ 3 round trips", 560, 80, "#38bdf8");
+caption("<b>1</b> Startup: the pool opens each connection once and pays the handshake up front", 0.3);
+show(handshakeTag, 0.5);
+slots.forEach((s, i) => {
+  const start = 0.6 + i * 0.15;
+  setState(s, "connecting", start);
+  tl.to(wires[i], { scaleX: 1, duration: 0.3, ease: "none" }, start);
+  trip(s.right, s.cy, 625, start, { color: "#38bdf8", duration: 0.25, count: 3, size: 10 });
+  setState(s, "idle", start + 1.55);
+});
+hide(handshakeTag, 2.4);
+
+const appY = [128, 170, 212, 254, 296];
+const threads = appY.map((y, i) => mover("chip", 99, y, 54, 26, `T${i + 1}`));
+const queueX = [290, 360];
+const queueY = 343;
+
+caption("<b>2</b> Borrow: a request takes an idle connection, so it only pays for the query", 2.6);
+[0, 1, 2].forEach((i) => {
+  show(threads[i], 2.6 + i * 0.12);
+  moveTo(threads[i], 390, slots[i].cy, 3.0 + i * 0.2);
+  setState(slots[i], "busy", 3.6 + i * 0.2);
+  trip(slots[i].right, slots[i].cy, 625, 3.75 + i * 0.2, { color: "#f59e0b", duration: 0.4 });
+});
+
+caption("<b>3</b> Pool exhausted: extra requests wait in the queue, up to connectionTimeout", 5.0);
+const timers = queueX.map((x) => timer(x, queueY + 16));
+[3, 4].forEach((i, q) => {
+  show(threads[i], 5.0 + q * 0.12);
+  moveTo(threads[i], queueX[q], queueY - 4, 5.3 + q * 0.15);
+  show(timers[q].el, 5.9);
+});
+tl.to(timers[0].bar, { scaleX: 0.45, duration: 1.9, ease: "none" }, 5.9);
+tl.to(timers[1].bar, { scaleX: 0.8, duration: 3.1, ease: "none" }, 5.9);
+
+caption("<b>4</b> Release: a finished request returns its connection and the next waiter reuses it", 7.4);
+
+function release(threadIndex, slotIndex, pos) {
+  const thread = threads[threadIndex];
+  tl.to(thread, { backgroundColor: "#22c55e", duration: 0.2 }, pos);
+  moveTo(thread, 99, appY[threadIndex], pos + 0.2, 0.5);
+  hide(thread, pos + 0.7);
+  setState(slots[slotIndex], "idle", pos + 0.2);
+}
+
+release(0, 0, 7.5);
+hide(timers[0].el, 7.9);
+moveTo(threads[3], 390, slots[0].cy, 7.9, 0.5);
+setState(slots[0], "busy", 8.4);
+trip(slots[0].right, slots[0].cy, 625, 8.5, { color: "#f59e0b", duration: 0.4 });
+
+release(1, 1, 8.6);
+hide(timers[1].el, 9.0);
+moveTo(threads[4], 390, slots[1].cy, 9.0, 0.5);
+setState(slots[1], "busy", 9.5);
+trip(slots[1].right, slots[1].cy, 625, 9.6, { color: "#f59e0b", duration: 0.4 });
+
+release(2, 2, 9.8);
+release(3, 0, 9.9);
+release(4, 1, 10.5);
+
+caption("<b>✓</b> 5 requests served by 3 warm connections, with handshakes paid only at startup", 10.6);
+finish(1.6);
+</script>
+</body>
+</html>

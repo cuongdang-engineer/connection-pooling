@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Redis Connection Pool</title>
+<link rel="stylesheet" href="shared/kit.css">
+</head>
+<body>
+<div id="stage"></div>
+<script src="node_modules/gsap/dist/gsap.min.js"></script>
+<script src="shared/kit.js"></script>
+<script>
+const { tl, mk, mover, moveTo, show, hide, header, legend, slot, setState, trip, wire, caption, tag, finish } = Kit;
+
+header("Redis connections: multiplexed vs pooled", "Redis runs commands one at a time, so the client decides how commands share sockets");
+legend(["idle", "busy", "blocked"]);
+
+const REDIS_X = 640;
+const T1 = "#38bdf8";
+const T2 = "#a78bfa";
+const T3 = "#2dd4bf";
+const OK = "#22c55e";
+const BAD = "#ef4444";
+
+mk("node", REDIS_X, 78, 136, 300, "Redis<small>single-threaded<br>one command at a time</small>");
+
+mk("panel", 24, 78, 596, 140);
+mk("panel-label", 38, 88, null, null, "A · One shared multiplexed connection (Lettuce default)");
+const PIPE_Y = 156;
+const REQUEST_Y = PIPE_Y - 14;
+const REPLY_Y = PIPE_Y + 14;
+const pipe = mk("wire", 150, PIPE_Y - 3, REDIS_X - 150, 6);
+pipe.style.background = "#475569";
+mk("subtitle", 400, PIPE_Y + 28, null, null, "1 TCP connection, all threads");
+
+const topThreads = [["T1", T1, 122], ["T2", T2, 156], ["T3", T3, 190]].map(([label, color, y]) => {
+  const chip = mk("chip", 40, y - 12, 54, 24, label);
+  chip.style.background = color;
+  return { color, y };
+});
+
+function command(label, thread, width = 66) {
+  return mover("chip", 67, thread.y, width, 22, label, thread.color);
+}
+
+caption("<b>A</b> Threads pipeline commands on one socket and replies come back in the same order", 0.3);
+const commands = [command("GET a", topThreads[0]), command("SET b", topThreads[1]), command("INCR c", topThreads[2])];
+commands.forEach((chip, i) => {
+  const start = 0.6 + i * 0.3;
+  const arrive = start + 1.25;
+  show(chip, start, 0.15);
+  moveTo(chip, 150, REQUEST_Y, start, 0.35);
+  moveTo(chip, 600, REQUEST_Y, start + 0.35, 0.9, "none");
+  tl.to(chip, { backgroundColor: OK, duration: 0.15 }, arrive);
+  moveTo(chip, 600, REPLY_Y, arrive + 0.1, 0.2);
+  moveTo(chip, 150, REPLY_Y, arrive + 0.3, 0.9, "none");
+  moveTo(chip, 67, topThreads[i].y, arrive + 1.2, 0.3);
+  hide(chip, arrive + 1.5, 0.2);
+});
+mk("subtitle", 190, REQUEST_Y - 30, null, null, "requests →");
+mk("subtitle", 190, REPLY_Y + 12, null, null, "← replies (same order)");
+
+caption("<b>⚠</b> A blocking command (BLPOP, XREAD BLOCK) on the shared socket stalls every thread", 4.2);
+const blpop = command("BLPOP q 0", topThreads[0], 84);
+show(blpop, 4.3, 0.15);
+moveTo(blpop, 150, REQUEST_Y, 4.3, 0.35);
+moveTo(blpop, 590, REQUEST_Y, 4.65, 0.8, "none");
+tl.to(blpop, { backgroundColor: BAD, duration: 0.2 }, 5.45);
+
+const stuck = [command("GET x", topThreads[1]), command("SET y", topThreads[2])];
+stuck.forEach((chip, i) => {
+  const start = 5.0 + i * 0.3;
+  show(chip, start, 0.15);
+  moveTo(chip, 150, REQUEST_Y, start, 0.35);
+  moveTo(chip, 505 - i * 74, REQUEST_Y, start + 0.35, 0.7, "none");
+  tl.to(chip, { outline: `2px solid ${BAD}`, duration: 0.1 }, start + 1.05);
+});
+const stuckTag = tag("waiting behind BLPOP", 400, 162, BAD, "#fff");
+show(stuckTag, 6.0);
+tl.to([blpop, ...stuck, stuckTag], { autoAlpha: 0, duration: 0.3 }, 7.4);
+
+mk("panel", 24, 232, 596, 146);
+mk("panel-label", 38, 242, null, null, "B · Pool of dedicated connections (Jedis, or Lettuce for blocking / MULTI)");
+const slots = [0, 1, 2].map((i) => slot(150, 262 + i * 38, 250, 32, `conn #${i + 1}`, "idle"));
+slots.forEach((s) => gsap.set(wire(s.right, s.cy, REDIS_X), { scaleX: 1 }));
+
+const poolThreads = [274, 302, 330, 358].map((y, i) => ({ y, color: [T1, T2, T3, "#fbbf24"][i] }));
+function pooled(label, threadIndex) {
+  return mover("chip", 82, poolThreads[threadIndex].y, 84, 22, label, poolThreads[threadIndex].color);
+}
+
+caption("<b>B</b> BLPOP and MULTI hold their own connection, so only that connection waits", 7.4);
+const t4 = pooled("T4 · BLPOP", 0);
+const t5 = pooled("T5 · MULTI", 1);
+const t6 = pooled("T6 · GET", 2);
+const t7 = pooled("T7 · SET", 3);
+[t4, t5, t6, t7].forEach((chip, i) => show(chip, 7.6 + i * 0.12, 0.2));
+
+moveTo(t4, 262, slots[0].cy, 7.9);
+setState(slots[0], "blocked", 8.5);
+trip(slots[0].right, slots[0].cy, REDIS_X, 8.5, { color: BAD, duration: 0.45, back: false });
+tl.to(t4, { backgroundColor: BAD, duration: 0.2 }, 8.6);
+
+moveTo(t5, 262, slots[1].cy, 8.1);
+setState(slots[1], "busy", 8.7);
+trip(slots[1].right, slots[1].cy, REDIS_X, 8.7, { duration: 0.3, count: 3, size: 10 });
+
+moveTo(t6, 262, slots[2].cy, 8.3);
+setState(slots[2], "busy", 8.9);
+trip(slots[2].right, slots[2].cy, REDIS_X, 8.9, { duration: 0.35 });
+tl.to(t6, { backgroundColor: OK, duration: 0.2 }, 9.6);
+moveTo(t6, 82, poolThreads[2].y, 9.8, 0.4);
+hide(t6, 10.2);
+setState(slots[2], "idle", 9.8);
+
+moveTo(t7, 262, slots[2].cy, 10.1, 0.5);
+setState(slots[2], "busy", 10.6);
+trip(slots[2].right, slots[2].cy, REDIS_X, 10.6, { duration: 0.35 });
+
+tl.to(t5, { backgroundColor: OK, duration: 0.2 }, 10.5);
+moveTo(t5, 82, poolThreads[1].y, 10.7, 0.4);
+hide(t5, 11.1);
+setState(slots[1], "idle", 10.7);
+
+tl.to(t7, { backgroundColor: OK, duration: 0.2 }, 11.3);
+moveTo(t7, 82, poolThreads[3].y, 11.5, 0.4);
+hide(t7, 11.9);
+setState(slots[2], "idle", 11.5);
+
+caption("<b>✓</b> Shared socket for normal commands; dedicated or pooled ones for BLPOP, MULTI, Pub/Sub", 11.6);
+finish(1.8);
+</script>
+</body>
+</html>

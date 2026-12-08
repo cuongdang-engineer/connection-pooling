@@ -1,0 +1,68 @@
+name: pool-labs
+
+x-postgres-image: &postgres-image postgres:17-alpine
+
+x-app-client-env: &app-client-env
+  PGHOST: postgres
+  PGUSER: app
+  PGPASSWORD: app
+  PGDATABASE: app
+
+services:
+  postgres:
+    image: *postgres-image
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_PASSWORD: postgres
+    command:
+      - postgres
+      - -c
+      - max_connections=30
+      - -c
+      - superuser_reserved_connections=3
+    volumes:
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  client:
+    image: *postgres-image
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *app-client-env
+    entrypoint: ["sleep", "infinity"]
+    volumes:
+      - ./scripts:/scripts:ro
+
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "6432:6432"
+    volumes:
+      - ./pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+
+  hikari:
+    image: maven:3.9-eclipse-temurin-21
+    profiles: [hikari]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    working_dir: /lab
+    entrypoint: ["mvn", "-q", "compile", "exec:java"]
+    volumes:
+      - ./java:/lab
+      - maven-cache:/root/.m2
+
+volumes:
+  postgres-data:
+  maven-cache:

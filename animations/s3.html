@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>S3 Connection Pool</title>
+<link rel="stylesheet" href="shared/kit.css">
+</head>
+<body>
+<div id="stage"></div>
+<script src="node_modules/gsap/dist/gsap.min.js"></script>
+<script src="shared/kit.js"></script>
+<script>
+const { tl, mk, mover, moveTo, show, hide, header, legend, slot, setState, trip, wire, caption, tag, timer, finish } = Kit;
+
+header("S3 client: the HTTP pool inside the SDK", "S3 is HTTPS, so every call borrows a keep-alive TLS connection from the client's pool");
+legend(["idle", "busy", "leaked"]);
+
+const S3_X = 620;
+const OK = "#22c55e";
+const BAD = "#ef4444";
+const BUSY = "#f59e0b";
+
+mk("panel", 24, 78, 170, 300);
+mk("panel-label", 38, 90, null, null, "App threads");
+mk("panel", 214, 78, 300, 300);
+mk("panel-label", 228, 90, null, null, "SDK pool · maxConnections = 4");
+mk("node", S3_X, 108, 156, 184, "Amazon S3<small>HTTPS endpoint<br>keep-alive connections</small>");
+mk("panel-label", 230, 296, null, null, "Wait queue");
+mk("", 230, 314, 268, 52).style.cssText += "border:1.5px dashed #334155;border-radius:9px;";
+
+const slots = [0, 1, 2, 3].map((i) => slot(230, 116 + i * 44, 268, 36, `conn #${i + 1}`, "idle"));
+slots.forEach((s) => gsap.set(wire(s.right, s.cy, S3_X), { scaleX: 1 }));
+
+const appY = [125, 165, 205, 245, 285, 325];
+const SLOT_CHIP_X = 370;
+
+function chip(label, row, width = 62) {
+  return mover("chip", 109, appY[row], width, 26, label);
+}
+
+function finishCall(callChip, row, slotIndex, pos) {
+  tl.to(callChip, { backgroundColor: OK, duration: 0.2 }, pos);
+  moveTo(callChip, 109, appY[row], pos + 0.2, 0.45);
+  hide(callChip, pos + 0.65, 0.2);
+  setState(slots[slotIndex], "idle", pos + 0.2);
+}
+
+caption("<b>1</b> Multipart upload: parts go in parallel, each on a warm keep-alive TLS connection", 0.3);
+const parts = [0, 1, 2, 3].map((i) => chip(`part ${i + 1}`, i));
+parts.forEach((part, i) => {
+  const start = 0.5 + i * 0.12;
+  show(part, start);
+  moveTo(part, SLOT_CHIP_X, slots[i].cy, start + 0.3, 0.55);
+  setState(slots[i], "busy", start + 0.85);
+  trip(slots[i].right, slots[i].cy, S3_X, start + 0.95, { color: BUSY, size: 16, duration: 0.6 });
+  finishCall(part, i, i, start + 2.25);
+});
+
+caption("<b>2</b> GetObject: a response stream that is never closed keeps its connection forever", 3.9);
+const g1 = chip("G1", 0, 54);
+show(g1, 4.0);
+moveTo(g1, SLOT_CHIP_X, slots[0].cy, 4.1, 0.5);
+setState(slots[0], "busy", 4.6);
+trip(slots[0].right, slots[0].cy, S3_X, 4.6, { color: BUSY, duration: 0.35 });
+const closeTag = tag("close() ✓", 120, appY[0] - 30, OK);
+show(closeTag, 5.3);
+finishCall(g1, 0, 0, 5.35);
+hide(closeTag, 6.2);
+
+const leakTag = tag("stream not closed", 528, 88, BAD, "#fff");
+const leaks = [[1, 1], [2, 2], [3, 3], [4, 0]].map(([row, slotIndex], i) => {
+  const call = chip(`G${row + 1}`, row, 54);
+  const start = 5.2 + i * 0.45;
+  show(call, start);
+  moveTo(call, SLOT_CHIP_X, slots[slotIndex].cy, start + 0.1, 0.5);
+  setState(slots[slotIndex], "busy", start + 0.6);
+  trip(slots[slotIndex].right, slots[slotIndex].cy, S3_X, start + 0.6, { color: BUSY, duration: 0.3 });
+  setState(slots[slotIndex], "leaked", start + 1.3);
+  tl.to(call, { backgroundColor: BAD, color: "#fff", duration: 0.2 }, start + 1.3);
+  return call;
+});
+show(leakTag, 6.5);
+
+caption("<b>3</b> Pool exhausted: the next call waits, then fails with a pool timeout", 8.4);
+const g6 = chip("G6", 5, 54);
+const waitTimer = timer(300, 356);
+show(g6, 8.5);
+moveTo(g6, 300, 336, 8.6, 0.5);
+show(waitTimer.el, 9.1);
+tl.to(waitTimer.bar, { scaleX: 1, duration: 1.6, ease: "none" }, 9.1);
+tl.to(waitTimer.bar, { backgroundColor: BAD, duration: 0.2 }, 10.5);
+tl.to(g6, { backgroundColor: BAD, color: "#fff", duration: 0.2 }, 10.7);
+const errorTag = tag("SdkClientException: Unable to execute HTTP request: Timeout waiting for connection from pool", 528, 304, BAD, "#fff");
+errorTag.style.whiteSpace = "normal";
+errorTag.style.width = "248px";
+show(errorTag, 10.7);
+
+caption("<b>✓</b> Fix: close every ResponseInputStream (try-with-resources) and share one S3Client", 11.8);
+finish(1.8);
+</script>
+</body>
+</html>

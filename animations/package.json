@@ -1,0 +1,15 @@
+{
+  "name": "connection-pooling-animations",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GSAP animations for the connection pooling notes and their GIF exporter",
+  "scripts": {
+    "export": "node export.mjs"
+  },
+  "dependencies": {
+    "gifenc": "^1.0.3",
+    "gsap": "^3.13.0",
+    "pngjs": "^7.0.0",
+    "puppeteer-core": "^24.43.1"
+  }
+}

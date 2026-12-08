@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HTTP Connection Pool</title>
+<link rel="stylesheet" href="shared/kit.css">
+</head>
+<body>
+<div id="stage"></div>
+<script src="node_modules/gsap/dist/gsap.min.js"></script>
+<script src="shared/kit.js"></script>
+<script>
+const { tl, mk, mover, moveTo, show, hide, header, legend, slot, setState, trip, wire, caption, tag, timer, finish } = Kit;
+
+header("HTTP client connection pool", "Keep-alive connections are pooled per route (scheme + host + port)");
+legend(["connecting", "idle", "busy", "stale"]);
+
+const SERVER_X = 620;
+const OK = "#22c55e";
+const BAD = "#ef4444";
+const BUSY = "#f59e0b";
+const HANDSHAKE = "#38bdf8";
+const SLOT_CHIP_X = 352;
+
+mk("panel", 24, 78, 150, 300);
+mk("panel-label", 38, 90, null, null, "App threads");
+mk("panel", 194, 78, 320, 300);
+mk("panel-label", 208, 90, null, null, "maxTotal = 4 · maxPerRoute = 2");
+mk("subtitle", 208, 108, null, null, "route https://pay.api:443");
+mk("subtitle", 208, 212, null, null, "route https://user.api:443");
+const payNode = mk("node", SERVER_X, 116, 156, 92, "pay.api<small>keep-alive timeout 60s</small>");
+mk("node", SERVER_X, 222, 156, 92, "user.api<small>keep-alive timeout 60s</small>");
+mk("panel-label", 208, 316, null, null, "Wait queue");
+mk("", 300, 312, 200, 54).style.cssText += "border:1.5px dashed #334155;border-radius:9px;";
+
+const slots = [126, 164, 230, 268].map((y, i) => slot(208, y, 290, 32, `conn #${i + 1}`, "empty"));
+const wires = slots.map((s) => wire(s.right, s.cy, SERVER_X));
+const [pay1, pay2, user1, user2] = slots;
+
+const appY = [125, 165, 205, 245, 285, 325];
+function request(label, row) {
+  return mover("chip", 99, appY[row], 54, 26, label);
+}
+
+function borrow(call, s, pos) {
+  moveTo(call, SLOT_CHIP_X, s.cy, pos, 0.5);
+}
+
+function open(s, wireEl, pos) {
+  setState(s, "connecting", pos);
+  tl.to(wireEl, { scaleX: 1, duration: 0.25, ease: "none" }, pos);
+  return trip(s.right, s.cy, SERVER_X, pos, { color: HANDSHAKE, duration: 0.22, count: 3, size: 10 });
+}
+
+function release(call, row, s, pos) {
+  tl.to(call, { backgroundColor: OK, duration: 0.2 }, pos);
+  moveTo(call, 99, appY[row], pos + 0.2, 0.45);
+  hide(call, pos + 0.65, 0.2);
+  setState(s, "idle", pos + 0.2);
+}
+
+caption("<b>1</b> The first call to a host pays DNS + TCP + TLS, then the connection stays open", 0.3);
+const handshakeTag = tag("DNS + TCP + TLS", 526, 92, HANDSHAKE);
+const r1 = request("R1", 0);
+show(r1, 0.5);
+borrow(r1, pay1, 0.8);
+show(handshakeTag, 1.3);
+const r1Ready = open(pay1, wires[0], 1.3);
+hide(handshakeTag, r1Ready);
+setState(pay1, "busy", r1Ready);
+const r1Done = trip(pay1.right, pay1.cy, SERVER_X, r1Ready + 0.05, { color: BUSY });
+release(r1, 0, pay1, r1Done);
+
+caption("<b>2</b> The next call to the same route reuses the idle connection: no handshake", 4.0);
+const r2 = request("R2", 1);
+show(r2, 4.1);
+borrow(r2, pay1, 4.2);
+setState(pay1, "busy", 4.7);
+const r2Done = trip(pay1.right, pay1.cy, SERVER_X, 4.75, { color: BUSY });
+release(r2, 1, pay1, r2Done);
+
+caption("<b>3</b> maxPerRoute = 2: a 3rd call to pay.api waits, even though the pool has free slots", 6.0);
+const r3 = request("R3", 2);
+const r4 = request("R4", 3);
+const r5 = request("R5", 4);
+[r3, r4, r5].forEach((call, i) => show(call, 6.1 + i * 0.1));
+borrow(r3, pay1, 6.4);
+setState(pay1, "busy", 6.9);
+trip(pay1.right, pay1.cy, SERVER_X, 6.95, { color: BUSY, duration: 0.55 });
+borrow(r4, pay2, 6.5);
+const r4Ready = open(pay2, wires[1], 7.0);
+setState(pay2, "busy", r4Ready);
+trip(pay2.right, pay2.cy, SERVER_X, r4Ready + 0.05, { color: BUSY });
+moveTo(r5, 345, 341, 6.6, 0.5);
+const waitTimer = timer(345, 358);
+show(waitTimer.el, 7.1);
+tl.to(waitTimer.bar, { scaleX: 0.55, duration: 1.1, ease: "none" }, 7.1);
+const freeTag = tag("free, but wrong route", 360, 210, "#334155", "#e2e8f0");
+show(freeTag, 7.1);
+release(r3, 2, pay1, 8.1);
+hide(waitTimer.el, 8.3);
+borrow(r5, pay1, 8.3);
+setState(pay1, "busy", 8.8);
+trip(pay1.right, pay1.cy, SERVER_X, 8.85, { color: BUSY });
+release(r4, 3, pay2, r4Ready + 0.75);
+release(r5, 4, pay1, 9.6);
+hide(freeTag, 9.6);
+
+caption("<b>4</b> pay.api drops a connection idle past its keep-alive timeout; the pool still thinks it is idle", 10.0);
+tl.to(payNode, { borderColor: BAD, duration: 0.2, yoyo: true, repeat: 1 }, 10.2);
+tl.to(wires[1], { backgroundColor: BAD, duration: 0.2 }, 10.3);
+tl.to(wires[1], { scaleX: 0.25, duration: 0.5 }, 10.5);
+const closedTag = tag("FIN: idle 60s", 526, 92, BAD, "#fff");
+show(closedTag, 10.3);
+const r6 = request("R6", 5);
+show(r6, 10.6);
+borrow(r6, pay2, 10.8);
+setState(pay2, "busy", 11.3);
+trip(pay2.right, pay2.cy, pay2.right + 40, 11.35, { color: BUSY, duration: 0.3, back: false });
+tl.to(r6, { backgroundColor: BAD, color: "#fff", duration: 0.2 }, 11.65);
+setState(pay2, "stale", 11.65);
+const errorTag = tag("NoHttpResponseException / connection reset", 214, 342, BAD, "#fff");
+show(errorTag, 11.7);
+hide(closedTag, 12.4);
+
+caption("<b>✓</b> Fix: evict idle connections before the server timeout, validate after idle, retry idempotent calls", 12.6);
+const sweep = mk("", 200, 120, 3, 182);
+sweep.style.background = HANDSHAKE;
+gsap.set(sweep, { autoAlpha: 0 });
+show(sweep, 12.8, 0.1);
+tl.to(sweep, { x: 300, duration: 1.0, ease: "none" }, 12.8);
+hide(sweep, 13.8, 0.1);
+setState(pay2, "evicted", 13.2);
+tl.to(wires[1], { autoAlpha: 0, duration: 0.3 }, 13.2);
+hide(errorTag, 13.2);
+moveTo(r6, 99, appY[5], 13.3, 0.45);
+hide(r6, 13.75);
+finish(1.8);
+</script>
+</body>
+</html>

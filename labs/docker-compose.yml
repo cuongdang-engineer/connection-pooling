@@ -41,7 +41,7 @@ services:
       - ./scripts:/scripts:ro
 
   pgbouncer:
-    image: edoburu/pgbouncer:latest
+    image: edoburu/pgbouncer:v1.26.1-p0
     depends_on:
       postgres:
         condition: service_healthy
@@ -52,17 +52,17 @@ services:
       - ./pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
 
   hikari:
-    image: maven:3.9-eclipse-temurin-21
+    image: eclipse-temurin:25-jdk
     profiles: [hikari]
     depends_on:
       postgres:
         condition: service_healthy
     working_dir: /lab
-    entrypoint: ["mvn", "-q", "compile", "exec:java"]
+    entrypoint: ["./gradlew", "--quiet", "run"]
     volumes:
       - ./java:/lab
-      - maven-cache:/root/.m2
+      - gradle-cache:/root/.gradle
 
 volumes:
   postgres-data:
-  maven-cache:
+  gradle-cache:

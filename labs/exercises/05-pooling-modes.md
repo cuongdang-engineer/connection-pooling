@@ -25,6 +25,12 @@ docker compose exec client psql -h pgbouncer -p 6432 tx1
    SELECT pg_sleep(0.1);
    ```
 
+   Then in A:
+
+   ```sql
+   RESET statement_timeout;
+   ```
+
 2. Session locks leak too. In A:
 
    ```sql
@@ -50,4 +56,4 @@ docker compose exec client psql -h pgbouncer -p 6432 tx1
 - Step 1: B shows `1ms` and gets `canceling statement due to statement timeout`. A's `SET` stayed on the server connection, and B got the same connection.
 - Step 2: B's unlock returns `t`. B released a lock it never took; A thinks it still holds it.
 - In transaction mode, keep session state inside the transaction (`SET LOCAL`, `pg_advisory_xact_lock`) or set it per role: `ALTER ROLE app SET statement_timeout = '5s'`. SQL `PREPARE`, `LISTEN` and temporary tables have the same problem.
-- Step 4: B hangs until A quits. Session mode is safe for session state but gives no sharing: one client per server connection, the same limit as no pooler.
+- Step 4: B's `SELECT 1` hangs until A quits. Session mode is safe for session state but gives no sharing: one client per server connection, the same limit as no pooler.

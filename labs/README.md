@@ -10,8 +10,8 @@ Run every command from this `labs/` folder.
 |---|---|---|
 | `postgres` | PostgreSQL 17, `max_connections=30`, 3 reserved for superusers | `localhost:5432` |
 | `client` | Same image, used for `psql` and `pgbench`; logs in as `app` by default | inside Docker |
-| `pgbouncer` | PgBouncer with the pools below | `localhost:6432` |
-| `hikari` | Maven + Java 21 running [PoolLab.java](java/src/main/java/labs/PoolLab.java) | on demand |
+| `pgbouncer` | PgBouncer 1.26 with the pools below; closes server connections idle for 10 s | `localhost:6432` |
+| `hikari` | Gradle + Java 25 running [PoolLab.java](java/src/main/java/labs/PoolLab.java) | on demand |
 
 Start:
 
@@ -43,8 +43,8 @@ PgBouncer databases, all pointing at the same `app` database:
 |---|---|---|---|
 | 01 | [The cost of a new connection](exercises/01-connection-cost.md) | postgres | ~90,000 tps reused vs ~250 tps with a new connection each time |
 | 02 | [Server limits](exercises/02-server-limits.md) | postgres | `max_connections` refuses, a process per connection, reserved superuser slots |
-| 03 | [Pool size vs throughput](exercises/03-pool-size.md) | pgbouncer | 100 clients on 2, 10, 20 connections; tps flattens past CPU count |
-| 04 | [Pool exhaustion and queueing](exercises/04-exhaustion.md) | pgbouncer | tps = pool ÷ hold time; Little's law; `query_wait_timeout` |
+| 03 | [Pool size vs throughput](exercises/03-pool-size.md) | pgbouncer | 100 clients on 2, 10, 20 connections; tps triples, then PgBouncer's one CPU caps it |
+| 04 | [Pool exhaustion and queueing](exercises/04-exhaustion.md) | pgbouncer | tps = pool ÷ hold time; 5 s latency by Little's law; `query_wait_timeout` |
 | 05 | [Session vs transaction pooling](exercises/05-pooling-modes.md) | pgbouncer | `SET` and advisory locks leak to another client |
 | 06 | [Idle in transaction](exercises/06-idle-in-transaction.md) | postgres, pgbouncer | A forgotten `BEGIN` holds a slot; `idle_in_transaction_session_timeout` |
 | 07 | [HikariCP](exercises/07-hikaricp.md) | hikari | `connectionTimeout`, leak detection, dead connection replaced |
